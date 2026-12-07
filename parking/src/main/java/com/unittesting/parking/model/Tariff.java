@@ -23,24 +23,38 @@ public class Tariff {
     public static final int LOST_TICKET = 2500;
 
     public int price(ZonedDateTime entry, ZonedDateTime exit) {
-        Duration stay = Duration.between(entry.toLocalDateTime(), exit.toLocalDateTime());
-        if (stay.compareTo(FREE) < 0) {
+        Duration stay = Duration.between(entry, exit);
+        if (stay.isNegative() || stay.compareTo(FREE) <= 0) {
             return 0;
         }
-        long seconds = stay.toSeconds();
-        int hours = (int) (seconds / 3600 + 1);
+
+        long remainingSeconds = stay.toSeconds();
         int total = 0;
-        int block = 0;
-        for (int k = 0; k < hours; k++) {
-            block += rateAt(entry.plusHours(k + 1));
+        long periodStart = 0;
+
+        while (remainingSeconds > 0) {
+            long periodSeconds = Math.min(remainingSeconds, Duration.ofDays(1).toSeconds());
+            int hours = (int) ((periodSeconds + 3599) / 3600);
+            int periodCost = 0;
+
+            for (int k = 0; k < hours; k++) {
+                long elapsedSeconds = (periodStart + k) * 3600;
+                ZonedDateTime hourStart = entry.toInstant().plusSeconds(elapsedSeconds)
+                        .atZone(entry.getZone());
+                periodCost += rateAt(hourStart);
+            }
+
+            total += Math.min(periodCost, DAILY_CAP);
+            remainingSeconds -= periodSeconds;
+            periodStart += 24;
         }
-        return total + Math.min(block, DAILY_CAP);
+        return total;
     }
 
     /** The hourly rate in force at this moment. */
     public int rateAt(ZonedDateTime moment) {
         int hour = moment.getHour();
-        boolean night = hour > NIGHT_START || hour <= NIGHT_END;
+        boolean night = hour >= NIGHT_START || hour < NIGHT_END;
         return night ? NIGHT_RATE : DAY_RATE;
     }
 }
