@@ -5,6 +5,7 @@ public final class Money {
     private Money() { }
 
     public static String format(int cents) {
-        return String.format("%d,%02d €", cents / 100, cents % 100);
+        long absolute = Math.abs((long) cents);
+        return String.format("%s%d,%02d €", cents < 0 ? "-" : "", absolute / 100, absolute % 100);
     }
 }

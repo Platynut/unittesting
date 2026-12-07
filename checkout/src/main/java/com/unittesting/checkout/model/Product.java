@@ -8,7 +8,7 @@ public record Product(String code, String name, int price, boolean byWeight) {
         if (code == null || code.isBlank() || name == null || name.isBlank()) {
             throw new IllegalArgumentException("A product needs a code and a name");
         }
-        if (price < 0) {
+        if (price <= 0) {
             throw new IllegalArgumentException("Invalid price: " + price);
         }
     }

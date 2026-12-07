@@ -7,7 +7,7 @@ import java.util.Optional;
 public record ThresholdDiscount(int threshold, int amount) implements Promotion {
     @Override
     public Optional<Discount> apply(List<Line> lines, int subtotal) {
-        return subtotal > threshold
+        return subtotal >= threshold
                 ? Optional.of(new Discount(Money.format(-amount) + " dès " + Money.format(threshold), amount))
                 : Optional.empty();
     }

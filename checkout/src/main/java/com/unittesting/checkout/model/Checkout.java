@@ -41,19 +41,22 @@ public class Checkout {
      * A weighed product reads the scale (minus the tray) and always makes a new line.
      */
     public void scan(String code) {
+        requireOpen();
         Product product = catalogue.find(code)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown product: " + code));
         if (product.byWeight()) {
-            int net = scale.grams();
-            if (net < 0) {
+            long net = (long) scale.grams() - TRAY_GRAMS;
+            if (net <= 0) {
                 throw new IllegalStateException("Nothing on the scale");
             }
-            lines.add(new Line(product, 1, net));
+            lines.add(new Line(product, 1, (int) net));
             return;
         }
-        if (!lines.isEmpty() && lines.get(lines.size() - 1).product().equals(product)) {
-            lines.get(lines.size() - 1).addOne();
-            return;
+        for (Line line : lines) {
+            if (line.product().code().equals(product.code())) {
+                line.addOne();
+                return;
+            }
         }
         lines.add(new Line(product, 1, 0));
     }
@@ -67,19 +70,24 @@ public class Checkout {
         for (int i = lines.size() - 1; i >= 0; i--) {
             Line line = lines.get(i);
             if (line.product().code().equals(code)) {
-                lines.remove(i);
+                if (line.product().byWeight() || line.quantity() == 1) {
+                    lines.remove(i);
+                } else {
+                    line.removeOne();
+                }
                 return;
             }
         }
+        throw new IllegalArgumentException("Product not in basket: " + code);
     }
 
     /** Adds a coupon if it is valid today, the subtotal reaches its minimum, and it was not used yet. */
     public boolean applyCoupon(Coupon coupon) {
         requireOpen();
         LocalDate today = LocalDate.now(clock);
-        boolean expired = !today.isBefore(coupon.expiry());
-        boolean alreadyUsed = coupons.stream().anyMatch(c -> c == coupon);
-        if (expired || alreadyUsed || subtotal() <= coupon.minimumPurchase()) {
+        boolean expired = today.isAfter(coupon.expiry());
+        boolean alreadyUsed = coupons.stream().anyMatch(c -> c.code().equals(coupon.code()));
+        if (expired || alreadyUsed || subtotal() < coupon.minimumPurchase()) {
             return false;
         }
         coupons.add(coupon);
@@ -95,7 +103,7 @@ public class Checkout {
         int subtotal = subtotal();
         List<Discount> result = new ArrayList<>();
         for (Promotion p : promotions) {
-            p.apply(lines, subtotal - result.stream().mapToInt(Discount::amount).sum()).ifPresent(result::add);
+            p.apply(lines, subtotal).ifPresent(result::add);
         }
         for (Coupon c : coupons) {
             result.add(new Discount("Coupon " + c.code(), c.amount()));
@@ -106,12 +114,13 @@ public class Checkout {
     /** Subtotal minus all discounts, never below 0. */
     public int total() {
         int total = subtotal() - discounts().stream().mapToInt(Discount::amount).sum();
-        return total;
+        return Math.max(0, total);
     }
 
     /** One point per started euro of the total (0,01 € to 1,00 € = 1 point). */
     public int pointsEarned() {
-        return subtotal() / 100;
+        int total = total();
+        return total == 0 ? 0 : 1 + (total - 1) / 100;
     }
 
     /**
@@ -120,15 +129,18 @@ public class Checkout {
      */
     public boolean pay() {
         requireOpen();
-        int total = total();
-        printer.print(new Receipt(List.copyOf(lines), discounts(), total, pointsEarned()));
-        if (hasLoyaltyCard()) {
-            loyaltyPoints += pointsEarned();
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("Cannot pay an empty basket");
         }
-        if (!terminal.charge(subtotal())) {
+        int total = total();
+        if (!terminal.charge(total)) {
             return false;
         }
         int earned = pointsEarned();
+        printer.print(new Receipt(List.copyOf(lines), discounts(), total, earned));
+        if (hasLoyaltyCard()) {
+            loyaltyPoints += earned;
+        }
         paid = true;
         return true;
     }

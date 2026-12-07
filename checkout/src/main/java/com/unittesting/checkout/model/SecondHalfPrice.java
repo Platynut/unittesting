@@ -12,9 +12,9 @@ public record SecondHalfPrice(String code) implements Promotion {
     public Optional<Discount> apply(List<Line> lines, int subtotal) {
         for (Line l : lines) {
             if (l.product().code().equals(code) && !l.product().byWeight()) {
-                int pairs = (l.quantity() + 1) / 2;
+                int pairs = l.quantity() / 2;
                 if (pairs > 0) {
-                    int half = l.product().price() / 2;
+                    int half = l.product().price() / 2 + l.product().price() % 2;
                     return Optional.of(new Discount("2e à -50 % · " + l.product().name(), pairs * half));
                 }
             }
